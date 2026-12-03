@@ -15,9 +15,9 @@ import dash_bootstrap_components as dbc
 
 # Connect to our deployed Neon DB
 dotenv.load_dotenv()
-NEON_DATABASE_URL_UNPOOLED = os.getenv('NEON_DATABASE_URL_UNPOOLED')
-NEON_DATABASE_URL_UNPOOLED = NEON_DATABASE_URL_UNPOOLED.replace('postgresql://', 'postgresql+psycopg://')
-engine = create_engine(NEON_DATABASE_URL_UNPOOLED, pool_pre_ping=True)
+NEON_DATABASE_URL_POOLED = os.getenv('NEON_DATABASE_URL_POOLED')
+NEON_DATABASE_URL_POOLED = NEON_DATABASE_URL_POOLED.replace('postgresql://', 'postgresql+psycopg://')
+engine = create_engine(NEON_DATABASE_URL_POOLED, pool_pre_ping=True)
 
 # Create features we will need (using SQL) that won't change depending on what the user does
 myquery = '''
@@ -46,6 +46,7 @@ external_stylesheets = [dbc.themes.BOOTSTRAP]
 
 # Define the Dash app as a Python variable
 app = Dash(__name__)
+server = app.server
 
 # Populate the Dashboard's layout
 app.layout = html.Div(
@@ -108,5 +109,5 @@ def make_scatterplot(b):
     return [fig]
 
 # Run the dashboard
-if __name__=='__main__':
-    app.run(debug=True, host='0.0.0.0', port='8050')
+if __name__ == "__main__":
+    app.run(debug=True)
