@@ -1,23 +1,23 @@
+# conda install -n ds6600 prefect
+
+from contrans import contrans
 from prefect import flow, task
-from contrans import contrans 
+import subprocess
 
 ct = contrans()
 
-import subprocess
-
-# what have we done so far
-
-# got our data from APIs 
-extract_ideology = task(ct.get_ideology, name = 'get_ideology', retries=2, retry_delay_seconds=60)
-extract_bio_terms = task(ct.save_bio_terms , name = 'save_bio_terms', retries=2, retry_delay_seconds=60)
-extract_vote_similarity_data = task(ct.get_vote_similarity_data , name = 'vote_similarity_data', retries=2, retry_delay_seconds=60)
-extract_sponsored_legislation = task(ct.get_sponsored_legislation, name = 'sponsored_legislation', retries=2, retry_delay_seconds=60)
+# Tasks
+## Raw data extraction
+extract_ideology = task(ct.get_ideology, name='extract_ideology', retries=2, retry_delay_seconds=60)
+extract_bio_terms = task(ct.save_bio_terms, name='extract_bio_terms', retries=2, retry_delay_seconds=60)
+extract_vote_similarity = task(ct.get_vote_similarity_data, name='extract_vote_similarity', retries=2, retry_delay_seconds=60)
+extract_sponsored_legislation = task(ct.get_sponsored_legislation, name='extract_sponsored_legislation', retries=2, retry_delay_seconds=60)
 extract_bill_summaries = task(ct.get_bill_summaries, name='extract_bill_summaries', retries=2, retry_delay_seconds=60)
 extract_committees = task(ct.get_committees, name='extract_committees', retries=2, retry_delay_seconds=60)
 extract_committee_membership = task(ct.get_committee_membership, name='extract_committee_membership', retries=2, retry_delay_seconds=60)
 extract_schedule_e = task(ct.get_all_schedule_e, name='extract_schedule_e', retries=2, retry_delay_seconds=60)
 
-# transform the data to 3nf
+## Data wrangling into 3NF
 make_members = task(ct.make_members, name='make_members')
 make_crosswalk = task(ct.make_crosswalk, name='make_crosswalk')
 make_terms = task(ct.make_terms, name='make_terms')
@@ -25,24 +25,20 @@ make_bills = task(ct.make_bills, name='make_bills')
 make_expenditures = task(ct.make_expenditures, name='make_expenditures')
 make_others = task(ct.make_others, name='make_others')
 
-# used docker to launch postgreSQL (docker compose up)
-## command line docker compose up -d --wait postgres
-
+## Launch docker
 @task
 def docker_launch():
-    result = subprocess.run(["docker", "compose", "up", "-d", "--wait", "postgres"], capture_output=True, text=True)
+    result = subprocess.run(['docker', 'compose', 'up', '-d', '--wait', 'postgres'], capture_output=True, text=True)
     print(result.stdout + result.stderr)
-    return result.check_returncode
+    result.check_returncode()
 
-
-# created a new (empty) database called 'contrans' 
-
+## Create new Postgres DB if contrans DB does not exist (GitHub actions always starts from scratch)
 create_new_db = task(ct.create_new_db, name='create_new_db')
 
-# uploaded our transformed data to the 'contrans' DB
+## Upload processed data to postgres
 data_to_postgres = task(ct.data_to_postgres, name='data_to_postgres')
 
-# Deploy to Neon 
+## Deploy to Neon
 @task
 def deploy_neon_dump():
     with open('contrans.dump', 'wb') as dump:
@@ -52,7 +48,7 @@ def deploy_neon_dump():
                                 encoding='utf-8', errors='replace')
     print(result.stderr)          
     result.check_returncode()
- 
+
 @task
 def deploy_neon_restore():
     with open('contrans.dump', 'rb') as dump:                # replaces "< contrans.dump"
@@ -64,8 +60,11 @@ def deploy_neon_restore():
     print(result.stdout + result.stderr)
     result.check_returncode()
 
-@flow(name='contrans_pipeline', log_prints=True)
+
+# Flow
+@flow(name='contrans-pipeline', log_prints=True)
 def contrans_pipeline():
+    
     ideology = extract_ideology.submit()
     bill_summaries = extract_bill_summaries.submit()
     committees = extract_committees.submit()
@@ -74,7 +73,7 @@ def contrans_pipeline():
     sponsored_legislation = extract_sponsored_legislation.submit(wait_for=[ideology])
     schedule_e = extract_schedule_e.submit(wait_for=[ideology])
     bio_terms = extract_bio_terms.submit(wait_for=[ideology])
-    vote_similarity = extract_vote_similarity_data.submit(wait_for=[ideology])
+    vote_similarity = extract_vote_similarity.submit(wait_for=[ideology])
 
     processed_members = make_members.submit(wait_for=[ideology, bio_terms])
     processed_crosswalk = make_crosswalk.submit(wait_for=[ideology])
@@ -85,15 +84,15 @@ def contrans_pipeline():
 
     docker = docker_launch.submit()
     new_db = create_new_db.submit(
-        wait_for=[processed_members, processed_crosswalk, processed_terms,
+        wait_for=[processed_members, processed_crosswalk, processed_terms, 
                           processed_bills, processed_expenditures, processed_others, docker]
         )
- 
+
     to_postgres = data_to_postgres.submit(wait_for=[new_db])
- 
+
     neon_dump = deploy_neon_dump.submit(wait_for=[to_postgres])
     neon_restore = deploy_neon_restore.submit(wait_for=[neon_dump])
     neon_restore.result()
- 
+
 if __name__ == '__main__':
     contrans_pipeline()
