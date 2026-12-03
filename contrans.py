@@ -12,6 +12,8 @@ from sqlalchemy import create_engine
 
 class contrans:
 
+    VOTE_COMPARE_COLUMNS = ['icpsr_member', 'icpsr_comparison_member', 'agree']
+
 # ENV variables and user agent
     def __init__(self):
         dotenv.load_dotenv()
@@ -116,6 +118,15 @@ class contrans:
         terms.to_parquet(f'data/raw/terms.parquet', index=False)
 
 ## vote similarity matrix
+    @classmethod
+    def validate_vote_compare_schema(cls, vote_compare):
+        actual = list(vote_compare.columns)
+        if actual != cls.VOTE_COMPARE_COLUMNS:
+            raise ValueError(
+                'vote_compare schema mismatch: '
+                f'expected {cls.VOTE_COMPARE_COLUMNS}, got {actual}'
+            )
+
     def get_vote_similarity_data(self, congress=119):
         url = f'https://voteview.com/static/data/out/votes/HS{congress}_votes.csv'
         votes = pd.read_csv(url)
@@ -128,6 +139,7 @@ class contrans:
         vote_compare = vote_compare.groupby(['icpsr_x', 'icpsr_y']).agg({'agree': 'mean'}).reset_index()
         vote_compare = vote_compare.rename({'icpsr_x': 'icpsr_member',
                                             'icpsr_y': 'icpsr_comparison_member'}, axis=1)
+        self.validate_vote_compare_schema(vote_compare)
         vote_compare.to_parquet('data/raw/vote_compare.parquet', index=False)
 
 ## Sponsored legislation
@@ -414,6 +426,7 @@ class contrans:
         committee_members = pd.read_parquet('data/raw/committee_members.parquet')
         committees = pd.read_parquet('data/raw/committees.parquet')
         vote_compare = pd.read_parquet('data/raw/vote_compare.parquet')
+        self.validate_vote_compare_schema(vote_compare)
         committee_members.to_csv('data/processed/committee_members.csv', index=False)
         committees.to_csv('data/processed/committees.csv', index=False)
         vote_compare.to_csv('data/processed/vote_compare.csv', index=False)
@@ -473,4 +486,6 @@ class contrans:
                   'expenditures', 'members', 'terms', 'vote_compare']
         for t in tables:
             data = pd.read_csv(f'data/processed/{t}.csv')
+            if t == 'vote_compare':
+                self.validate_vote_compare_schema(data)
             data.to_sql(f'{t}', con=engine, index=False, chunksize=1000, if_exists='replace')
