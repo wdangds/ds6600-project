@@ -14,6 +14,8 @@ from dash import dcc, html, Dash
 from dash.dependencies import Input, Output
 import dash_bootstrap_components as dbc
 
+from activity_overview import build_activity_overview
+
 # Connect to our deployed Neon DB
 NEON_DATABASE_URL_POOLED = os.getenv('NEON_DATABASE_URL_POOLED')
 NEON_DATABASE_URL_POOLED = NEON_DATABASE_URL_POOLED.replace('postgresql://', 'postgresql+psycopg://')
@@ -59,6 +61,50 @@ app.layout = html.Div(
                     html.Div([html.Img(id = 'bioimage')], style={'width': '20%', 'float':'left'}),
                     html.Div([html.Div(id = 'biotable')], style={'width': '80%', 'float':'right'})
                     ]),
+                dcc.Tab(label = 'Activity Overview', children = [
+                    dcc.Loading(
+                        html.Div([
+                            html.Div(id='activity_metrics'),
+                            dbc.Row([
+                                dbc.Col(
+                                    dcc.Graph(id='legislative_funnel'),
+                                    xs=12,
+                                    lg=6
+                                ),
+                                dbc.Col(
+                                    dcc.Graph(id='peer_comparison'),
+                                    xs=12,
+                                    lg=6
+                                )
+                            ]),
+                            dbc.Row([
+                                dbc.Col(
+                                    html.Div(id='committee_overview'),
+                                    xs=12,
+                                    lg=6
+                                ),
+                                dbc.Col(
+                                    dcc.Graph(id='bill_topics'),
+                                    xs=12,
+                                    lg=6
+                                )
+                            ]),
+                            dbc.Row([
+                                dbc.Col(
+                                    dcc.Graph(id='voting_relationships'),
+                                    xs=12,
+                                    lg=6
+                                ),
+                                dbc.Col(
+                                    dcc.Graph(id='spending_detail'),
+                                    xs=12,
+                                    lg=6
+                                )
+                            ]),
+                            dcc.Graph(id='career_timeline')
+                        ], style={'padding': '1rem'})
+                    )
+                    ]),
                 dcc.Tab(label = 'How They Vote', children = [
                     dcc.Graph(id = 'vote_scatter')
                     ]),
@@ -74,6 +120,22 @@ app.layout = html.Div(
     )
 
 # Define the callbacks: functions that map a user's action to a result on the dashboard
+
+@app.callback(
+    [
+        Output('activity_metrics', 'children'),
+        Output('legislative_funnel', 'figure'),
+        Output('peer_comparison', 'figure'),
+        Output('committee_overview', 'children'),
+        Output('bill_topics', 'figure'),
+        Output('voting_relationships', 'figure'),
+        Output('spending_detail', 'figure'),
+        Output('career_timeline', 'figure')
+    ],
+    [Input('dropdown', 'value')]
+)
+def activity_overview(b):
+    return build_activity_overview(engine, b)
 
 @app.callback([Output(component_id = 'bioimage', component_property = 'src')], 
               [Input(component_id = 'dropdown', component_property = 'value')])
